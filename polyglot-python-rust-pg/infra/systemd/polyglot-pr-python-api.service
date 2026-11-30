@@ -1,0 +1,27 @@
+[Unit]
+Description=Polyglot Python FastAPI Core Orders API (PostgreSQL + Redis + Rust RPC)
+After=network-online.target postgresql.service redis-server.service polyglot-pr-rust-api.service
+Wants=network-online.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=polyglot-python
+Group=polyglot-python
+EnvironmentFile=/etc/polyglot-python-rust-pg/python-api.env
+WorkingDirectory=/opt/polyglot-python-rust-pg/python-api/current
+ExecStart=/opt/polyglot-python-rust-pg/python-api/current/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8090
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
