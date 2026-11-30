@@ -1,0 +1,6 @@
+INSERT INTO orders (id, customer_id, item_sku, amount_cents, risk_score, risk_tier, created_at)
+VALUES
+    ('11111111-1111-4111-8111-111111111101', 'cust-101', 'SKU-PY-FASTAPI', 49900, 12.50, 'LOW', NOW()),
+    ('11111111-1111-4111-8111-111111111102', 'cust-101', 'SKU-RUST-AXUM', 185000, 38.00, 'MEDIUM', NOW()),
+    ('11111111-1111-4111-8111-111111111103', 'cust-202', 'SKU-PG-NATIVE', 320000, 52.00, 'MEDIUM', NOW())
+ON CONFLICT (id) DO NOTHING;
