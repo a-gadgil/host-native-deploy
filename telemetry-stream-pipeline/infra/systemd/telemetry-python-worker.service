@@ -1,0 +1,27 @@
+[Unit]
+Description=Telemetry Headless Python Anomaly Detection Stream Worker
+After=network-online.target redis-server.service postgresql.service
+Wants=network-online.target redis-server.service postgresql.service
+
+[Service]
+Type=simple
+User=polyglot-python
+Group=polyglot-python
+EnvironmentFile=/etc/telemetry-stream-pipeline/python-worker.env
+WorkingDirectory=/opt/telemetry-stream-pipeline/python-worker/current
+ExecStart=/opt/telemetry-stream-pipeline/python-worker/current/.venv/bin/python -m worker.main
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15s
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

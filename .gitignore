@@ -50,3 +50,4 @@ dist/
 cpp-service/build/
 **/target/
 **/bin/
+telemetry-stream-pipeline/go-ingest/telemetry-go-ingest

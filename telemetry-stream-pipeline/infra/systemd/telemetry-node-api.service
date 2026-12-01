@@ -1,0 +1,27 @@
+[Unit]
+Description=Telemetry Node.js Fastify Alert Query & Incident API
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=polyglot-node
+Group=polyglot-node
+EnvironmentFile=/etc/telemetry-stream-pipeline/node-api.env
+WorkingDirectory=/opt/telemetry-stream-pipeline/node-api/current
+ExecStart=/usr/bin/node /opt/telemetry-stream-pipeline/node-api/current/src/server.js
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
