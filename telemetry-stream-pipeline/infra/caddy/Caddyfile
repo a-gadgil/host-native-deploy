@@ -1,0 +1,38 @@
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	request_body {
+		max_size 1MB
+	}
+
+	handle /healthz {
+		header Content-Type application/json
+		respond `{"status":"ok","service":"caddy-edge","stack":"telemetry-stream-pipeline"}` 200
+	}
+
+	handle /api/v1/events* {
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	handle /api/v1/alerts* {
+		reverse_proxy 127.0.0.1:8092
+	}
+
+	handle /api/v1/go/readyz {
+		rewrite * /readyz
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	handle /api/v1/node/readyz {
+		rewrite * /readyz
+		reverse_proxy 127.0.0.1:8092
+	}
+
+	handle {
+		header Content-Type application/json
+		respond `{"error":"route not found"}` 404
+	}
+}
