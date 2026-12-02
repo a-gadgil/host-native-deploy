@@ -1,0 +1,21 @@
+[Unit]
+Description=Telemetry Python FastAPI Incident Query API (:8092)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=polyglot-python
+Group=polyglot-python
+WorkingDirectory=/opt/telemetry-nats-pipeline/python-api/current
+EnvironmentFile=/etc/telemetry-nats-pipeline/python-api.env
+ExecStart=/opt/telemetry-nats-pipeline/python-api/current/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8092
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
