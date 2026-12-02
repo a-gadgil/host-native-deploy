@@ -1,0 +1,21 @@
+[Unit]
+Description=Telemetry Headless Go JetStream Anomaly Worker (0 Ports)
+After=network.target nats-server.service postgresql.service
+Requires=nats-server.service postgresql.service
+
+[Service]
+Type=simple
+User=polyglot-go
+Group=polyglot-go
+WorkingDirectory=/opt/telemetry-nats-pipeline/go-worker/current
+EnvironmentFile=/etc/telemetry-nats-pipeline/go-worker.env
+ExecStart=/opt/telemetry-nats-pipeline/go-worker/current/telemetry-go-worker
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

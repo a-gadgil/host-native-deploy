@@ -1,0 +1,21 @@
+[Unit]
+Description=Telemetry Java Spring Boot Ingestion Gateway (:8090)
+After=network.target nats-server.service
+Requires=nats-server.service
+
+[Service]
+Type=simple
+User=polyglot-java
+Group=polyglot-java
+WorkingDirectory=/opt/telemetry-nats-pipeline/java-ingest/current
+EnvironmentFile=/etc/telemetry-nats-pipeline/java-ingest.env
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=75.0 -jar /opt/telemetry-nats-pipeline/java-ingest/current/telemetry-java-ingest.jar
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
