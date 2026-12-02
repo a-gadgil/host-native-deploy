@@ -1,0 +1,4 @@
+java-ingest/target/
+go-worker/telemetry-go-worker
+python-api/.venv/
+python-api/**/__pycache__/
