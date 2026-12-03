@@ -1,0 +1,28 @@
+[Unit]
+Description=Async Pipeline - Java Fulfillment Worker
+After=network.target redis-server.service
+Requires=redis-server.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/java -Xms64m -Xmx256m -jar /opt/async-pipeline/lib/fulfillment-worker.jar
+Environment=REDIS_HOST=127.0.0.1
+Environment=REDIS_PORT=6379
+Environment=CONSUMER_NAME=worker-java-1
+
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+MemoryMax=384M
+CPUQuota=75%
+
+[Install]
+WantedBy=multi-user.target
