@@ -51,3 +51,6 @@ cpp-service/build/
 **/target/
 **/bin/
 telemetry-stream-pipeline/go-ingest/telemetry-go-ingest
+payment-webhook-pipeline/go-worker/payment-go-worker
+payment-webhook-pipeline/java-ledger/target/
+payment-webhook-pipeline/node-webhook/node_modules/
