@@ -1,0 +1,19 @@
+[Unit]
+Description=Async Go Redis Streams Consumer
+After=network.target redis-server.service
+Requires=redis-server.service
+[Service]
+Type=simple
+User=async-worker
+Group=async-worker
+WorkingDirectory=/opt/async-job-pipeline/worker
+EnvironmentFile=/etc/async-job-pipeline/common.env
+ExecStart=/opt/async-job-pipeline/worker/async-job-worker
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target
