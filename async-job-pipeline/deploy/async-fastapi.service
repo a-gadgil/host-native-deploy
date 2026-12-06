@@ -1,0 +1,19 @@
+[Unit]
+Description=Async FastAPI Job Producer (:8000)
+After=network.target redis-server.service
+Requires=redis-server.service
+[Service]
+Type=simple
+User=async-api
+Group=async-api
+WorkingDirectory=/opt/async-job-pipeline/api
+EnvironmentFile=/etc/async-job-pipeline/common.env
+ExecStart=/opt/async-job-pipeline/api/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target
