@@ -1,0 +1,41 @@
+[Unit]
+Description=Service B - Redis Stream Consumer Worker (Python)
+After=network.target redis-server.service postgresql.service
+Requires=postgresql.service
+Wants=redis-server.service
+
+[Service]
+Type=simple
+User=svc-b
+Group=svc-b
+WorkingDirectory=/opt/service-b/current
+EnvironmentFile=/etc/default/service-b
+ExecStart=/opt/service-b/current/.venv/bin/python /opt/service-b/current/worker.py
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+# cgroups v2 Resource Bounds
+MemoryHigh=72M
+MemoryMax=96M
+CPUQuota=50%
+
+# Kernel & Filesystem Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
