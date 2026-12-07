@@ -1,0 +1,41 @@
+[Unit]
+Description=Service A - HTTP Event Ingestion API (Go)
+After=network.target redis-server.service
+Wants=redis-server.service
+
+[Service]
+Type=simple
+User=svc-a
+Group=svc-a
+WorkingDirectory=/opt/service-a/current
+EnvironmentFile=/etc/default/service-a
+ExecStart=/opt/service-a/current/service-a
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+
+# cgroups v2 Resource Bounds
+MemoryHigh=48M
+MemoryMax=64M
+CPUQuota=50%
+
+# Kernel & Filesystem Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
