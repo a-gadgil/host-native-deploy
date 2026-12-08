@@ -1,0 +1,67 @@
+---
+- name: Install Redis, PostgreSQL, and psycopg2
+  become: true
+  ansible.builtin.apt:
+    name:
+      - redis-server
+      - postgresql
+      - python3-psycopg2
+    state: present
+
+- name: Bind Redis to private VPC IP and enable AOF durability
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: "^bind ", line: "bind 127.0.0.1 {{ private_ip }}" }
+    - { regexp: "^appendonly ", line: "appendonly yes" }
+  notify: Restart redis
+
+- name: Configure PostgreSQL listen_addresses to private VPC IP
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/15/main/postgresql.conf
+    regexp: "^#?listen_addresses"
+    line: "listen_addresses = 'localhost,{{ private_ip }}'"
+  notify: Restart postgresql
+
+- name: Allow appuser password auth from 10.20.0.0/24 in pg_hba.conf
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/15/main/pg_hba.conf
+    line: "host    appdb           appuser         10.20.0.0/24            scram-sha-256"
+  notify: Restart postgresql
+
+- name: Ensure PostgreSQL database appdb exists
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_db:
+    name: appdb
+    state: present
+
+- name: Ensure PostgreSQL user appuser exists
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    db: appdb
+    name: appuser
+    password: apppass
+    priv: ALL
+    state: present
+
+- name: Copy qcommerce SQL migration to data node
+  become: true
+  ansible.builtin.copy:
+    src: "{{ schema_file }}"
+    dest: /tmp/002_init_qcommerce.sql
+    mode: "0644"
+
+- name: Apply qcommerce schema and grant table/sequence privileges
+  become: true
+  become_user: postgres
+  ansible.builtin.shell: |
+    psql -d appdb -f /tmp/002_init_qcommerce.sql
+    psql -d appdb -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO appuser; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO appuser;"
+  changed_when: false

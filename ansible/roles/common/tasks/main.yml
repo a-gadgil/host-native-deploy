@@ -1,0 +1,39 @@
+---
+- name: Install baseline host utilities
+  become: true
+  ansible.builtin.apt:
+    name:
+      - curl
+      - jq
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure unprivileged svc-qc system group exists
+  become: true
+  ansible.builtin.group:
+    name: svc-qc
+    system: true
+    state: present
+
+- name: Ensure unprivileged svc-qc system user exists
+  become: true
+  ansible.builtin.user:
+    name: svc-qc
+    group: svc-qc
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Apply kernel sysctl tuning for Redis/Nginx/Go workloads
+  become: true
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-qcommerce.conf
+    reload: true
+  loop:
+    - { key: "vm.overcommit_memory", value: "1" }
+    - { key: "net.core.somaxconn", value: "1024" }
