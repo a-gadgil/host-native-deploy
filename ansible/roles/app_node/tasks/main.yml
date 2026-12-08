@@ -109,6 +109,23 @@
     - qc-hop5-orders
   notify: Restart qcommerce stack
 
+- name: Remove local postgresql.service unit dependency on multi-node app tier
+  become: true
+  ansible.builtin.replace:
+    path: /etc/systemd/system/qc-hop5-orders.service
+    regexp: "{{ item.regexp }}"
+    replace: "{{ item.replace }}"
+  loop:
+    - { regexp: '^Requires=postgresql\.service\n', replace: '' }
+    - { regexp: ' postgresql\.service', replace: '' }
+  notify: Restart qcommerce stack
+
+- name: Remove obsolete remote-db drop-in if present
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/qc-hop5-orders.service.d/remote-db.conf
+    state: absent
+
 - name: Override Hop 1 LISTEN_ADDR to bind private NIC (0.0.0.0:8091) via drop-in
   become: true
   ansible.builtin.file:
