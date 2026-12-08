@@ -1,0 +1,40 @@
+[Unit]
+Description=QC Hop 1 - Checkout Gateway (Go)
+After=network.target qc-hop2-darkstore.service
+Wants=qc-hop2-darkstore.service
+
+[Service]
+Type=simple
+User=svc-qc
+Group=svc-qc
+WorkingDirectory=/opt/qc-hop1-gateway/current
+EnvironmentFile=/etc/default/qcommerce
+Environment=LISTEN_ADDR=127.0.0.1:8091
+ExecStart=/opt/qc-hop1-gateway/current/qc-hop1-gateway
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+
+MemoryHigh=36M
+MemoryMax=48M
+CPUQuota=40%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

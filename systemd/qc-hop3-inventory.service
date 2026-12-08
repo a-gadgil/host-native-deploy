@@ -1,0 +1,40 @@
+[Unit]
+Description=QC Hop 3 - Atomic Inventory Lock Service (Go)
+After=network.target redis-server.service qc-hop4-payment.service
+Wants=redis-server.service qc-hop4-payment.service
+
+[Service]
+Type=simple
+User=svc-qc
+Group=svc-qc
+WorkingDirectory=/opt/qc-hop3-inventory/current
+EnvironmentFile=/etc/default/qcommerce
+Environment=LISTEN_ADDR=127.0.0.1:8093
+ExecStart=/opt/qc-hop3-inventory/current/qc-hop3-inventory
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+
+MemoryHigh=36M
+MemoryMax=48M
+CPUQuota=40%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
