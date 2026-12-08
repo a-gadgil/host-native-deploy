@@ -1,0 +1,13 @@
+---
+- name: Restart qcommerce stack
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    daemon_reload: true
+    state: restarted
+  loop:
+    - qc-hop5-orders
+    - qc-hop4-payment
+    - qc-hop3-inventory
+    - qc-hop2-darkstore
+    - qc-hop1-gateway

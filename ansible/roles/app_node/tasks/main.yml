@@ -1,0 +1,141 @@
+---
+- name: Install python3-venv for Hop 2 runtime
+  become: true
+  ansible.builtin.apt:
+    name: python3-venv
+    state: present
+
+- name: Create immutable release directories for Go binaries (Hops 1, 3, 5)
+  become: true
+  ansible.builtin.file:
+    path: "/opt/{{ item }}/releases/{{ release_sha }}"
+    state: directory
+    owner: svc-qc
+    group: svc-qc
+    mode: "0755"
+  loop:
+    - qc-hop1-gateway
+    - qc-hop3-inventory
+    - qc-hop5-orders
+
+- name: Upload static Go ELF binaries for Hops 1, 3, 5
+  become: true
+  ansible.builtin.copy:
+    src: "{{ artifacts_dir }}/{{ item }}-{{ release_sha }}"
+    dest: "/opt/{{ item }}/releases/{{ release_sha }}/{{ item }}"
+    owner: svc-qc
+    group: svc-qc
+    mode: "0755"
+  loop:
+    - qc-hop1-gateway
+    - qc-hop3-inventory
+    - qc-hop5-orders
+
+- name: Create release directories for Python services (Hops 2, 4)
+  become: true
+  ansible.builtin.file:
+    path: "/opt/{{ item }}/releases/{{ release_sha }}"
+    state: directory
+    owner: svc-qc
+    group: svc-qc
+    mode: "0755"
+  loop:
+    - qc-hop2-darkstore
+    - qc-hop4-payment
+
+- name: Unarchive Python deployment tarballs into release directories
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ artifacts_dir }}/{{ item }}-{{ release_sha }}.tar.gz"
+    dest: "/opt/{{ item }}/releases/{{ release_sha }}/"
+    owner: svc-qc
+    group: svc-qc
+  loop:
+    - qc-hop2-darkstore
+    - qc-hop4-payment
+
+- name: Install Hop 2 offline wheelhouse into isolated venv
+  become: true
+  ansible.builtin.pip:
+    requirements: "/opt/qc-hop2-darkstore/releases/{{ release_sha }}/requirements.txt"
+    virtualenv: "/opt/qc-hop2-darkstore/releases/{{ release_sha }}/.venv"
+    virtualenv_command: python3 -m venv
+    extra_args: "--no-index --find-links=/opt/qc-hop2-darkstore/releases/{{ release_sha }}/wheels"
+
+- name: Ensure svc-qc ownership on Hop 2 venv
+  become: true
+  ansible.builtin.file:
+    path: "/opt/qc-hop2-darkstore/releases/{{ release_sha }}"
+    owner: svc-qc
+    group: svc-qc
+    recurse: true
+
+- name: Atomically flip current symlinks across all 5 hops
+  become: true
+  ansible.builtin.file:
+    src: "/opt/{{ item }}/releases/{{ release_sha }}"
+    dest: "/opt/{{ item }}/current"
+    state: link
+    force: true
+  loop:
+    - qc-hop1-gateway
+    - qc-hop2-darkstore
+    - qc-hop3-inventory
+    - qc-hop4-payment
+    - qc-hop5-orders
+  notify: Restart qcommerce stack
+
+- name: Render /etc/default/qcommerce with multi-node private IPs
+  become: true
+  ansible.builtin.template:
+    src: qcommerce.env.j2
+    dest: /etc/default/qcommerce
+    owner: root
+    group: svc-qc
+    mode: "0640"
+  notify: Restart qcommerce stack
+
+- name: Install hardened systemd unit files for Hops 1 through 5
+  become: true
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../systemd/{{ item }}.service"
+    dest: "/etc/systemd/system/{{ item }}.service"
+    mode: "0644"
+  loop:
+    - qc-hop1-gateway
+    - qc-hop2-darkstore
+    - qc-hop3-inventory
+    - qc-hop4-payment
+    - qc-hop5-orders
+  notify: Restart qcommerce stack
+
+- name: Override Hop 1 LISTEN_ADDR to bind private NIC (0.0.0.0:8091) via drop-in
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/qc-hop1-gateway.service.d
+    state: directory
+    mode: "0755"
+
+- name: Write Hop 1 listen override drop-in
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/qc-hop1-gateway.service.d/listen.conf
+    mode: "0644"
+    content: |
+      [Service]
+      Environment=LISTEN_ADDR=0.0.0.0:8091
+  notify: Restart qcommerce stack
+
+- name: Reload systemd and ensure all 5 qcommerce services are enabled and started
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    daemon_reload: true
+    enabled: true
+    state: started
+  loop:
+    - qc-hop5-orders
+    - qc-hop4-payment
+    - qc-hop3-inventory
+    - qc-hop2-darkstore
+    - qc-hop1-gateway

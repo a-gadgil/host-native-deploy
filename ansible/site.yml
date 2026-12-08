@@ -1,0 +1,20 @@
+---
+- name: Apply common host-native OS baseline and sysctl hardening
+  hosts: qcommerce
+  roles:
+    - common
+
+- name: Configure Redis AOF and PostgreSQL schema on data tier
+  hosts: data
+  roles:
+    - data_node
+
+- name: Deploy 5-hop synchronous quick-commerce binaries and systemd units
+  hosts: app
+  roles:
+    - app_node
+
+- name: Configure Nginx edge ingress proxy
+  hosts: edge
+  roles:
+    - edge_node

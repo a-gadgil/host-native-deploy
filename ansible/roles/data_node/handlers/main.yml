@@ -1,0 +1,14 @@
+---
+- name: Restart redis
+  become: true
+  ansible.builtin.systemd:
+    name: redis-server
+    state: restarted
+    enabled: true
+
+- name: Restart postgresql
+  become: true
+  ansible.builtin.systemd:
+    name: postgresql
+    state: restarted
+    enabled: true
