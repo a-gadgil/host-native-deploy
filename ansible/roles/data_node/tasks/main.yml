@@ -17,6 +17,7 @@
   loop:
     - { regexp: "^bind ", line: "bind 127.0.0.1 {{ private_ip }}" }
     - { regexp: "^appendonly ", line: "appendonly yes" }
+    - { regexp: "^protected-mode ", line: "protected-mode no" }
   notify: Restart redis
 
 - name: Configure PostgreSQL listen_addresses to private VPC IP
