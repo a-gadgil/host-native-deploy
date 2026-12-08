@@ -1,0 +1,39 @@
+[Unit]
+Description=QC Hop 4 - Payment Authorization Service (Python)
+After=network.target qc-hop5-orders.service
+Wants=qc-hop5-orders.service
+
+[Service]
+Type=simple
+User=svc-qc
+Group=svc-qc
+WorkingDirectory=/opt/qc-hop4-payment/current
+EnvironmentFile=/etc/default/qcommerce
+Environment=LISTEN_PORT=8094
+ExecStart=/usr/bin/python3 /opt/qc-hop4-payment/current/app.py
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+
+MemoryHigh=48M
+MemoryMax=64M
+CPUQuota=40%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
