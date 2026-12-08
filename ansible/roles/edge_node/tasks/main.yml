@@ -1,0 +1,35 @@
+---
+- name: Install Nginx on edge proxy node
+  become: true
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+- name: Remove default Nginx site symlink
+  become: true
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+- name: Render qcommerce-edge Nginx vhost
+  become: true
+  ansible.builtin.template:
+    src: qcommerce-edge.conf.j2
+    dest: /etc/nginx/sites-available/qcommerce-edge.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable qcommerce-edge Nginx vhost
+  become: true
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/qcommerce-edge.conf
+    dest: /etc/nginx/sites-enabled/qcommerce-edge.conf
+    state: link
+    force: true
+  notify: Reload nginx
+
+- name: Validate Nginx configuration syntax
+  become: true
+  ansible.builtin.command: nginx -t
+  changed_when: false

@@ -57,3 +57,6 @@ payment-webhook-pipeline/node-webhook/node_modules/
 payment-webhook-pipeline/go-worker/payment-go-worker
 payment-webhook-pipeline/java-ledger/target/
 payment-webhook-pipeline/node-webhook/node_modules/
+.terraform/
+*.tfstate*
+*.tfvars
