@@ -1,0 +1,24 @@
+[Unit]
+Description=Ride-Hailing Stateless Trip Orchestrator API
+After=network.target postgresql.service redis-server.service fare-engine.service
+Requires=fare-engine.service
+
+[Service]
+Type=simple
+User=ride-app
+Group=ride-app
+WorkingDirectory=/opt/ride-hailing/current
+EnvironmentFile=/etc/ride-hailing/trip-api.env
+ExecStart=/opt/ride-hailing/current/venv/bin/uvicorn trip_api.main:app --host 127.0.0.1 --port 8001
+Restart=always
+RestartSec=3
+
+# Hardening & cgroups v2 limits
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

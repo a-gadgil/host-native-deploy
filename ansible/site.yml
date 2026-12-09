@@ -1,20 +1,230 @@
 ---
-- name: Apply common host-native OS baseline and sysctl hardening
-  hosts: qcommerce
-  roles:
-    - common
+- name: Configure Tier 3 State Node (PostgreSQL + Redis)
+  hosts: state_nodes
+  become: true
+  vars:
+    db_name: ride_hailing
+    db_user: ride_user
+    db_pass: ride_pass_gcp_prod
+  tasks:
+    - name: Install PostgreSQL, Redis, and psycopg dependencies
+      apt:
+        name:
+          - postgresql
+          - redis-server
+          - python3-psycopg2
+        state: present
+        update_cache: true
 
-- name: Configure Redis AOF and PostgreSQL schema on data tier
-  hosts: data
-  roles:
-    - data_node
+    - name: Bind Redis to localhost and private VPC IP
+      lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: '^bind '
+        line: "bind 127.0.0.1 {{ private_ip }}"
+      notify: Restart Redis
 
-- name: Deploy 5-hop synchronous quick-commerce binaries and systemd units
-  hosts: app
-  roles:
-    - app_node
+    - name: Disable Redis protected-mode for VPC subnet access
+      lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: '^protected-mode '
+        line: "protected-mode no"
+      notify: Restart Redis
 
-- name: Configure Nginx edge ingress proxy
-  hosts: edge
-  roles:
-    - edge_node
+    - name: Bind PostgreSQL to all interfaces (firewalled to VPC tag)
+      lineinfile:
+        path: /etc/postgresql/16/main/postgresql.conf
+        regexp: "^#?listen_addresses"
+        line: "listen_addresses = '*'"
+      notify: Restart Postgres
+
+    - name: Allow app node VPC IP in pg_hba.conf
+      lineinfile:
+        path: /etc/postgresql/16/main/pg_hba.conf
+        line: "host {{ db_name }} {{ db_user }} {{ hostvars['vm-edge-app']['private_ip'] }}/32 scram-sha-256"
+      notify: Restart Postgres
+
+    - name: Ensure PostgreSQL user and database exist
+      become_user: postgres
+      shell: |
+        psql -tc "SELECT 1 FROM pg_roles WHERE rolname='{{ db_user }}'" | grep -q 1 || \
+          psql -c "CREATE USER {{ db_user }} WITH PASSWORD '{{ db_pass }}';"
+        psql -tc "SELECT 1 FROM pg_database WHERE datname='{{ db_name }}'" | grep -q 1 || \
+          psql -c "CREATE DATABASE {{ db_name }} OWNER {{ db_user }};"
+
+    - name: Copy schema.sql and initialize table
+      copy:
+        src: "{{ lookup('env', 'HOME') }}/native-builds/ride-hailing/db/schema.sql"
+        dest: /tmp/schema.sql
+    - name: Apply schema.sql
+      become_user: postgres
+      command: psql -d {{ db_name }} -f /tmp/schema.sql
+
+    - name: Seed initial surge multiplier in Redis
+      command: redis-cli SET surge:zone_1 1.4
+
+  handlers:
+    - name: Restart Redis
+      service:
+        name: redis-server
+        state: restarted
+    - name: Restart Postgres
+      service:
+        name: postgresql
+        state: restarted
+
+- name: Configure Tier 1 & Tier 2 Edge + App Node
+  hosts: app_nodes
+  become: true
+  vars:
+    release_id: "v1.0.0"
+    tarball_local: "{{ lookup('env', 'HOME') }}/native-builds/ride-hailing/dist/ride-hailing-{{ release_id }}.tar.gz"
+    state_ip: "{{ hostvars['vm-state']['private_ip'] }}"
+    db_dsn: "postgresql://ride_user:ride_pass_gcp_prod@{{ state_ip }}:5432/ride_hailing"
+    redis_url: "redis://{{ state_ip }}:6379/0"
+  tasks:
+    - name: Install nginx and Python venv runtime
+      apt:
+        name:
+          - nginx
+          - python3-venv
+          - python3-pip
+        state: present
+        update_cache: true
+
+    - name: Create unprivileged ride-app system user
+      user:
+        name: ride-app
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Create /opt/ride-hailing and /etc/ride-hailing directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: ride-app
+        mode: "0750"
+      loop:
+        - /opt/ride-hailing
+        - /opt/ride-hailing/releases
+        - /etc/ride-hailing
+
+    - name: Write service environment files
+      copy:
+        dest: "/etc/ride-hailing/{{ item.name }}.env"
+        content: "{{ item.content }}"
+        owner: root
+        group: ride-app
+        mode: "0640"
+      loop:
+        - name: fare-engine
+          content: |
+            REDIS_URL={{ redis_url }}
+        - name: trip-api
+          content: |
+            DB_DSN={{ db_dsn }}
+            REDIS_URL={{ redis_url }}
+            FARE_ENGINE_URL=http://127.0.0.1:8002
+        - name: dispatch-worker
+          content: |
+            DB_DSN={{ db_dsn }}
+            REDIS_URL={{ redis_url }}
+      notify: Restart App Services
+
+    - name: Upload release tarball to remote host
+      copy:
+        src: "{{ tarball_local }}"
+        dest: "/tmp/ride-hailing-{{ release_id }}.tar.gz"
+
+    - name: Extract release into immutable directory
+      file:
+        path: "/opt/ride-hailing/releases/{{ release_id }}"
+        state: directory
+        owner: root
+        group: ride-app
+        mode: "0750"
+
+    - name: Unarchive release tarball
+      unarchive:
+        src: "/tmp/ride-hailing-{{ release_id }}.tar.gz"
+        dest: "/opt/ride-hailing/releases/{{ release_id }}"
+        remote_src: true
+
+    - name: Create isolated Python virtualenv and install requirements
+      pip:
+        requirements: "/opt/ride-hailing/releases/{{ release_id }}/requirements.txt"
+        virtualenv: "/opt/ride-hailing/releases/{{ release_id }}/venv"
+        virtualenv_command: python3 -m venv
+
+    - name: Enforce immutable permissions on release directory
+      file:
+        path: "/opt/ride-hailing/releases/{{ release_id }}"
+        owner: root
+        group: ride-app
+        recurse: true
+
+    - name: Atomic symlink switch (/opt/ride-hailing/current)
+      file:
+        src: "/opt/ride-hailing/releases/{{ release_id }}"
+        dest: /opt/ride-hailing/current
+        state: link
+        force: true
+      notify: Restart App Services
+
+    - name: Deploy systemd unit files
+      copy:
+        src: "../systemd/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+      loop:
+        - fare-engine.service
+        - trip-api.service
+        - dispatch-worker.service
+      notify: Reload and Restart App Services
+
+    - name: Deploy nginx site configuration
+      copy:
+        src: ../nginx/ride-hailing.conf
+        dest: /etc/nginx/sites-available/ride-hailing.conf
+      notify: Reload Nginx
+
+    - name: Enable nginx site symlink
+      file:
+        src: /etc/nginx/sites-available/ride-hailing.conf
+        dest: /etc/nginx/sites-enabled/ride-hailing.conf
+        state: link
+      notify: Reload Nginx
+
+    - name: Ensure all app services are enabled and started
+      systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop:
+        - fare-engine.service
+        - trip-api.service
+        - dispatch-worker.service
+
+  handlers:
+    - name: Reload Nginx
+      service:
+        name: nginx
+        state: reloaded
+    - name: Restart App Services
+      systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - fare-engine.service
+        - trip-api.service
+        - dispatch-worker.service
+    - name: Reload and Restart App Services
+      systemd:
+        name: "{{ item }}"
+        daemon_reload: true
+        state: restarted
+      loop:
+        - fare-engine.service
+        - trip-api.service
+        - dispatch-worker.service

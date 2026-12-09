@@ -1,0 +1,24 @@
+[Unit]
+Description=Ride-Hailing Stateless Fare Engine
+After=network.target redis-server.service
+Wants=redis-server.service
+
+[Service]
+Type=simple
+User=ride-app
+Group=ride-app
+WorkingDirectory=/opt/ride-hailing/current
+EnvironmentFile=/etc/ride-hailing/fare-engine.env
+ExecStart=/opt/ride-hailing/current/venv/bin/uvicorn fare_engine.main:app --host 127.0.0.1 --port 8002
+Restart=always
+RestartSec=3
+
+# Hardening & cgroups v2 limits
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
