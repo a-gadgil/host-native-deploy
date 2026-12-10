@@ -1,0 +1,71 @@
+---
+- name: Deploy Immutable Release & Switch Atomic Symlink
+  hosts: spot_compute
+  become: true
+  vars:
+    release_id: "{{ lookup('pipe', 'date -u +%Y%m%d-%H%M%S') }}"
+    release_dir: "/opt/3tier/releases/{{ release_id }}"
+    local_go_bin: "{{ lookup('env', 'HOME') }}/native-builds/dist/api-server"
+    local_rust_bin: "{{ lookup('env', 'HOME') }}/native-builds/dist/async-worker"
+    local_repo_dir: "{{ lookup('env', 'HOME') }}/native-builds"
+
+  tasks:
+    - name: Create immutable release bin directory
+      ansible.builtin.file:
+        path: "{{ release_dir }}/bin"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Copy static Go API and musl Rust worker binaries to release directory
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ release_dir }}/bin/{{ item.name }}"
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - { src: "{{ local_go_bin }}", name: api-server }
+        - { src: "{{ local_rust_bin }}", name: async-worker }
+
+    - name: Sync systemd unit files and Caddyfile
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop:
+        - { src: "{{ local_repo_dir }}/systemd/tier-api.service", dest: /etc/systemd/system/tier-api.service }
+        - { src: "{{ local_repo_dir }}/systemd/tier-worker.service", dest: /etc/systemd/system/tier-worker.service }
+        - { src: "{{ local_repo_dir }}/Caddy/Caddyfile", dest: /etc/caddy/Caddyfile }
+
+    - name: Atomically switch /opt/3tier/current symlink to new release
+      ansible.builtin.file:
+        src: "{{ release_dir }}"
+        dest: /opt/3tier/current
+        state: link
+        force: true
+
+    - name: Reload systemd daemon and restart 3-tier services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      loop:
+        - tier-api.service
+        - tier-worker.service
+        - caddy.service
+
+    - name: Run remote smoke test against /healthz and POST /jobs
+      ansible.builtin.uri:
+        url: "{{ item.url }}"
+        method: "{{ item.method }}"
+        body_format: "{{ item.body_format | default(omit) }}"
+        body: "{{ item.body | default(omit) }}"
+        status_code: "{{ item.status }}"
+      loop:
+        - { url: "http://127.0.0.1/healthz", method: GET, status: 200 }
+        - { url: "http://127.0.0.1/jobs", method: POST, body_format: json, body: { payload: "ansible-spot-smoke" }, status: 202 }
