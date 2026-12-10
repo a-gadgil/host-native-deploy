@@ -1,0 +1,111 @@
+---
+- name: Bootstrap Spot Data Node (MariaDB + Redis on Persistent Disk)
+  hosts: spot_data
+  become: true
+  tasks:
+    - name: Format persistent data disk if unformatted
+      community.general.filesystem:
+        fstype: ext4
+        dev: /dev/disk/by-id/google-tier-data
+
+    - name: Mount persistent data disk at /mnt/tier-data
+      ansible.posix.mount:
+        path: /mnt/tier-data
+        src: /dev/disk/by-id/google-tier-data
+        fstype: ext4
+        opts: defaults,discard
+        state: mounted
+
+    - name: Install MariaDB and Redis server
+      ansible.builtin.apt:
+        name:
+          - mariadb-server
+          - redis-server
+        state: present
+        update_cache: true
+
+    - name: Bind MariaDB and Redis to internal VPC IP (10.10.0.10)
+      ansible.builtin.lineinfile:
+        path: "{{ item.path }}"
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { path: /etc/mysql/mariadb.conf.d/50-server.cnf, regexp: '^bind-address', line: 'bind-address = 10.10.0.10' }
+        - { path: /etc/redis/redis.conf, regexp: '^bind ', line: 'bind 127.0.0.1 10.10.0.10' }
+      notify: Restart stateful services
+
+  handlers:
+    - name: Restart stateful services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: true
+      loop:
+        - mariadb
+        - redis-server
+
+- name: Bootstrap Spot Compute Node (Caddy + No-Login Users + Spot Drop-Ins)
+  hosts: spot_compute
+  become: true
+  tasks:
+    - name: Create 3tier-grp system group
+      ansible.builtin.group:
+        name: 3tier-grp
+        system: true
+        state: present
+
+    - name: Create unprivileged no-login service users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        group: 3tier-grp
+        shell: /usr/sbin/nologin
+        system: true
+        create_home: false
+      loop:
+        - tier-api
+        - tier-worker
+
+    - name: Create /opt/3tier/releases and /etc/3tier directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /opt/3tier/releases, group: root, mode: '0755' }
+        - { path: /etc/3tier, group: 3tier-grp, mode: '0750' }
+
+    - name: Install Caddy edge proxy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+        update_cache: true
+
+    - name: Create systemd drop-in directories for Spot preemption tuning
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.d"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - tier-api.service
+        - tier-worker.service
+
+    - name: Deploy 25s TimeoutStopSec Spot override drop-ins
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item }}.d/spot-override.conf"
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Unit]
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          TimeoutStopSec=25s
+      loop:
+        - tier-api.service
+        - tier-worker.service
