@@ -1,0 +1,219 @@
+---
+- name: Configure State Tier (PostgreSQL + Redis)
+  hosts: state
+  become: true
+  vars:
+    db_name: msgd
+    db_user: msgd
+    db_pass: msgd_pass
+    vpc_cidr: "10.10.0.0/24"
+  tasks:
+    - name: Install PostgreSQL and Redis
+      apt:
+        name:
+          - acl
+          - postgresql
+          - python3-psycopg2
+          - redis-server
+        update_cache: true
+        state: present
+
+    - name: Allow PostgreSQL to listen on all interfaces (firewalled by GCP VPC)
+      lineinfile:
+        path: /etc/postgresql/16/main/postgresql.conf
+        regexp: "^#?listen_addresses"
+        line: "listen_addresses = '*'"
+      notify: Restart PostgreSQL
+
+    - name: Allow app subnet in pg_hba.conf
+      lineinfile:
+        path: /etc/postgresql/16/main/pg_hba.conf
+        line: "host    {{ db_name }}    {{ db_user }}    {{ vpc_cidr }}    scram-sha-256"
+        state: present
+      notify: Restart PostgreSQL
+
+    - name: Ensure PostgreSQL is running
+      systemd:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - name: Create msgd database user
+      become_user: postgres
+      community.postgresql.postgresql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_pass }}"
+        state: present
+
+    - name: Create msgd database
+      become_user: postgres
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        owner: "{{ db_user }}"
+        state: present
+
+    - name: Bind Redis to internal IP and disable protected mode
+      lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { regexp: "^bind ", line: "bind 127.0.0.1 {{ internal_ip }}" }
+        - { regexp: "^protected-mode ", line: "protected-mode no" }
+      notify: Restart Redis
+
+  handlers:
+    - name: Restart PostgreSQL
+      systemd:
+        name: postgresql
+        state: restarted
+
+    - name: Restart Redis
+      systemd:
+        name: redis-server
+        state: restarted
+
+- name: Deploy App Tier (Go msgd + systemd)
+  hosts: app
+  become: true
+  vars:
+    release_version: "v1.0.0"
+    tarball_src: "{{ lookup('env', 'HOME') }}/native-builds/messaging-app/msgd-v1.0.0-linux-amd64.tar.gz"
+    state_ip: "{{ hostvars['msgd-state-01']['internal_ip'] }}"
+  tasks:
+    - name: Create unprivileged msgd system user
+      user:
+        name: msgd
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Create release directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        owner: msgd
+        group: msgd
+        mode: "0755"
+      loop:
+        - "/opt/msgd/releases/{{ release_version }}"
+        - "/var/log/msgd"
+
+    - name: Create /etc/msgd directory
+      file:
+        path: /etc/msgd
+        state: directory
+        owner: root
+        group: msgd
+        mode: "0750"
+
+    - name: Unpack versioned Go binary tarball
+      unarchive:
+        src: "{{ tarball_src }}"
+        dest: "/opt/msgd/releases/{{ release_version }}"
+        owner: msgd
+        group: msgd
+        mode: "0755"
+
+    - name: Flip atomic current symlink
+      file:
+        src: "/opt/msgd/releases/{{ release_version }}"
+        dest: /opt/msgd/current
+        state: link
+        force: true
+      notify: Restart msgd
+
+    - name: Write /etc/msgd/env pointing to State VM
+      copy:
+        dest: /etc/msgd/env
+        owner: root
+        group: msgd
+        mode: "0640"
+        content: |
+          LISTEN_ADDR=0.0.0.0:8080
+          DATABASE_URL=postgres://msgd:msgd_pass@{{ state_ip }}:5432/msgd
+          REDIS_ADDR={{ state_ip }}:6379
+      notify: Restart msgd
+
+    - name: Install hardened systemd unit
+      copy:
+        src: "../systemd/msgd.service"
+        dest: /etc/systemd/system/msgd.service
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart msgd
+
+  handlers:
+    - name: Reload systemd
+      systemd:
+        daemon_reload: true
+
+    - name: Restart msgd
+      systemd:
+        name: msgd
+        state: restarted
+        enabled: true
+
+- name: Configure Edge Tier (Nginx WS Reverse Proxy)
+  hosts: edge
+  become: true
+  vars:
+    app_ip: "{{ hostvars['msgd-app-01']['internal_ip'] }}"
+  tasks:
+    - name: Install Nginx
+      apt:
+        name: nginx
+        update_cache: true
+        state: present
+
+    - name: Configure Nginx WebSocket reverse proxy
+      copy:
+        dest: /etc/nginx/sites-available/msgd.conf
+        mode: "0644"
+        content: |
+          upstream msgd_backend {
+              server {{ app_ip }}:8080;
+          }
+
+          server {
+              listen 80 default_server;
+              server_name _;
+
+              location /healthz {
+                  proxy_pass http://msgd_backend/healthz;
+                  proxy_set_header Host $host;
+              }
+
+              location /ws {
+                  proxy_pass http://msgd_backend/ws;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection "upgrade";
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_read_timeout 3600s;
+                  proxy_send_timeout 3600s;
+              }
+          }
+      notify: Reload Nginx
+
+    - name: Enable msgd.conf site
+      file:
+        src: /etc/nginx/sites-available/msgd.conf
+        dest: /etc/nginx/sites-enabled/msgd.conf
+        state: link
+      notify: Reload Nginx
+
+    - name: Disable default Nginx site
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload Nginx
+
+  handlers:
+    - name: Reload Nginx
+      systemd:
+        name: nginx
+        state: reloaded
+        enabled: true
