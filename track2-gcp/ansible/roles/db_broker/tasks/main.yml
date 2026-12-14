@@ -1,0 +1,32 @@
+---
+- name: Install PostgreSQL and Redis
+  ansible.builtin.apt:
+    name:
+      - postgresql
+      - redis-server
+      - python3-psycopg2
+    state: present
+    update_cache: true
+
+- name: Bind Redis to internal VPC interface
+  ansible.builtin.lineinfile:
+    path: /etc/redis/redis.conf
+    regexp: '^bind '
+    line: "bind 127.0.0.1 {{ ansible_host }}"
+  notify: Restart redis
+
+- name: Ensure PostgreSQL listens on internal VPC interface
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql/16/main/postgresql.conf
+    regexp: '^#?listen_addresses'
+    line: "listen_addresses = 'localhost,{{ ansible_host }}'"
+  notify: Restart postgresql
+
+- name: Ensure PostgreSQL and Redis are enabled and running
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - postgresql
+    - redis-server
