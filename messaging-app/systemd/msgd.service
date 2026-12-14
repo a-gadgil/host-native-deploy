@@ -1,0 +1,34 @@
+[Unit]
+Description=Host-Native Messaging Daemon (msgd)
+After=network.target postgresql.service redis-server.service
+Requires=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=msgd
+Group=msgd
+EnvironmentFile=/etc/msgd/env
+ExecStart=/opt/msgd/current/msgd
+Restart=on-failure
+RestartSec=3
+
+# cgroups v2 Resource Guardrails
+MemoryHigh=128M
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=128
+
+# Sandboxing & Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
