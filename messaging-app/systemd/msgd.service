@@ -1,7 +1,6 @@
 [Unit]
 Description=Host-Native Messaging Daemon (msgd)
-After=network.target postgresql.service redis-server.service
-Requires=postgresql.service redis-server.service
+After=network.target
 
 [Service]
 Type=simple
