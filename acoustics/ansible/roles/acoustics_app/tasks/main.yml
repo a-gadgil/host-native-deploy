@@ -1,0 +1,94 @@
+---
+- name: Install required packages on app nodes
+  ansible.builtin.apt:
+    name:
+      - python3-venv
+      - python3-pip
+      - nfs-common
+    state: present
+    update_cache: true
+
+- name: Ensure acoustics group exists
+  ansible.builtin.group:
+    name: acoustics
+    system: true
+    state: present
+
+- name: Ensure acoustics system user exists
+  ansible.builtin.user:
+    name: acoustics
+    group: acoustics
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/acoustics
+    create_home: false
+    state: present
+
+- name: Create application and runtime directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('acoustics') }}"
+    group: "{{ item.group | default('acoustics') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - { path: /opt/acoustics, owner: root, group: root, mode: "0755" }
+    - { path: /opt/acoustics/releases, owner: root, group: root, mode: "0755" }
+    - { path: /etc/acoustics, owner: root, group: acoustics, mode: "0750" }
+    - { path: /var/lib/acoustics, owner: acoustics, group: acoustics, mode: "0750" }
+    - { path: /var/log/acoustics, owner: acoustics, group: acoustics, mode: "0750" }
+
+- name: Mount shared state store from state node over VPC
+  ansible.posix.mount:
+    path: /var/lib/acoustics
+    src: "{{ hostvars[groups['acoustics_state'][0]]['private_ip'] }}:/var/lib/acoustics"
+    fstype: nfs
+    opts: defaults,_netdev
+    state: mounted
+
+- name: Write acoustics environment file
+  ansible.builtin.copy:
+    dest: /etc/acoustics/acoustics.env
+    owner: root
+    group: acoustics
+    mode: "0640"
+    content: |
+      ACOUSTICS_ENV=production
+      ACOUSTICS_DB_PATH=/var/lib/acoustics/db/acoustics.db
+      ACOUSTICS_MEDIA_DIR=/var/lib/acoustics/media
+      ACOUSTICS_LOG_DIR=/var/log/acoustics
+
+- name: Create staging directory for release artifacts
+  ansible.builtin.file:
+    path: /tmp/acoustics-deploy
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Copy release tarball and sha256 checksum to app node
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - src: "{{ acoustics_tarball_local }}"
+      dest: "/tmp/acoustics-deploy/acoustics-{{ acoustics_version }}.tar.gz"
+    - src: "{{ acoustics_tarball_local }}.sha256"
+      dest: "/tmp/acoustics-deploy/acoustics-{{ acoustics_version }}.tar.gz.sha256"
+
+- name: Copy local deploy-release.sh script to app node
+  ansible.builtin.copy:
+    src: ../../local/deploy-release.sh
+    dest: /tmp/acoustics-deploy/deploy-release.sh
+    mode: "0755"
+
+- name: Deploy release and perform atomic symlink cutover
+  ansible.builtin.command:
+    cmd: >
+      /tmp/acoustics-deploy/deploy-release.sh
+      {{ acoustics_version }}
+      /tmp/acoustics-deploy/acoustics-{{ acoustics_version }}.tar.gz
+      /tmp/acoustics-deploy/acoustics-{{ acoustics_version }}.tar.gz.sha256
+  register: deploy_result
+  changed_when: "'Deployed acoustics version' in deploy_result.stdout"
