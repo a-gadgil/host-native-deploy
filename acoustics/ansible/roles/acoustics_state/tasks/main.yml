@@ -1,0 +1,47 @@
+---
+- name: Ensure acoustics group exists
+  ansible.builtin.group:
+    name: acoustics
+    system: true
+    state: present
+
+- name: Ensure acoustics system user exists
+  ansible.builtin.user:
+    name: acoustics
+    group: acoustics
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/acoustics
+    create_home: false
+    state: present
+
+- name: Create state store directories on state node
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: acoustics
+    group: acoustics
+    mode: "0750"
+  loop:
+    - /var/lib/acoustics
+    - /var/lib/acoustics/db
+    - /var/lib/acoustics/media
+
+- name: Install NFS kernel server for VPC state export
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+    update_cache: true
+
+- name: Export /var/lib/acoustics to VPC CIDR
+  ansible.builtin.lineinfile:
+    path: /etc/exports
+    line: "/var/lib/acoustics 10.160.0.0/20(rw,sync,no_subtree_check,root_squash)"
+    create: true
+    mode: "0644"
+
+- name: Reload NFS exports and ensure service is running
+  ansible.builtin.systemd_service:
+    name: nfs-kernel-server
+    state: restarted
+    enabled: true

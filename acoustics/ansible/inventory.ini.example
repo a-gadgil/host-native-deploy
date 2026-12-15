@@ -1,0 +1,13 @@
+[acoustics_app]
+app-1 ansible_host=REPLACE_APP_1_PUBLIC_IP private_ip=10.20.1.10
+app-2 ansible_host=REPLACE_APP_2_PUBLIC_IP private_ip=10.20.2.10
+
+[acoustics_state]
+state-1 ansible_host=REPLACE_STATE_1_PUBLIC_IP private_ip=10.20.1.20
+
+[all:vars]
+ansible_user=ubuntu
+ansible_ssh_private_key_file=~/.ssh/acoustics-key.pem
+ansible_python_interpreter=/usr/bin/python3
+acoustics_version=0.1.0
+acoustics_tarball_local=../../native-builds/app/dist/acoustics-0.1.0.tar.gz
