@@ -60,3 +60,6 @@ payment-webhook-pipeline/node-webhook/node_modules/
 .terraform/
 *.tfstate*
 *.tfvars
+.terraform/
+*.tfstate*
+*.tfvars
