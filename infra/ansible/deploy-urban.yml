@@ -1,0 +1,152 @@
+---
+- name: Configure Host & Deploy UrbanCompany Native Stack
+  hosts: urban_nodes
+  become: true
+  vars:
+    app_name: urban-api
+    release_version: urban-api-v0.1.0-linux-amd64
+    tarball_src: "../../../native-builds/urban-api/dist/{{ release_version }}.tar.gz"
+    release_dir: "/opt/{{ app_name }}/releases/{{ release_version }}"
+
+  tasks:
+    - name: Install host-native runtime dependencies (PostgreSQL & Caddy)
+      apt:
+        name:
+          - acl
+          - postgresql
+          - python3-psycopg2
+          - caddy
+          - jq
+        state: present
+        update_cache: yes
+
+    - name: Ensure PostgreSQL service is started and enabled
+      systemd:
+        name: postgresql
+        state: started
+        enabled: yes
+
+    - name: Create unprivileged no-login service user
+      user:
+        name: urban
+        system: yes
+        create_home: no
+        shell: /usr/sbin/nologin
+
+    - name: Create atomic release, config, and log directories
+      file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "/opt/urban-api/releases", owner: "urban", group: "urban", mode: "0750" }
+        - { path: "/etc/urban-api", owner: "root", group: "urban", mode: "0750" }
+        - { path: "/var/log/caddy", owner: "caddy", group: "caddy", mode: "0755" }
+
+    - name: Write environment file with restricted permissions
+      copy:
+        dest: /etc/urban-api/urban-api.env
+        owner: root
+        group: urban
+        mode: "0640"
+        force: no
+        content: |
+          DATABASE_URL=postgres://urban:urban@127.0.0.1:5432/urbandb?sslmode=disable
+          LISTEN_ADDR=127.0.0.1:8080
+
+    - name: Create PostgreSQL role and database
+      become_user: postgres
+      community.postgresql.postgresql_user:
+        name: urban
+        password: urban
+        state: present
+
+    - name: Ensure urbandb database exists
+      become_user: postgres
+      community.postgresql.postgresql_db:
+        name: urbandb
+        owner: urban
+        state: present
+
+    - name: Copy SQL initialization script
+      copy:
+        src: "../../sql/001_init.sql"
+        dest: /tmp/001_init.sql
+        mode: "0644"
+
+    - name: Seed services table in PostgreSQL
+      become_user: postgres
+      command: psql -d urbandb -f /tmp/001_init.sql
+      changed_when: false
+
+    - name: Create immutable versioned release directory
+      file:
+        path: "{{ release_dir }}"
+        state: directory
+        owner: urban
+        group: urban
+        mode: "0755"
+
+    - name: Unarchive release tarball from native-builds into versioned directory
+      unarchive:
+        src: "{{ tarball_src }}"
+        dest: "{{ release_dir }}"
+        extra_opts: ["--strip-components=1"]
+        owner: urban
+        group: urban
+        creates: "{{ release_dir }}/urban-api"
+
+    - name: Atomically switch current symlink to new release
+      file:
+        src: "{{ release_dir }}"
+        dest: "/opt/{{ app_name }}/current"
+        state: link
+        owner: urban
+        group: urban
+        force: yes
+      notify: Restart urban-api
+
+    - name: Install systemd unit file from release directory
+      copy:
+        src: "{{ release_dir }}/urban-api.service"
+        dest: /etc/systemd/system/urban-api.service
+        remote_src: yes
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart urban-api
+
+    - name: Install Caddyfile from release directory
+      copy:
+        src: "{{ release_dir }}/Caddyfile"
+        dest: /etc/caddy/Caddyfile
+        remote_src: yes
+        mode: "0644"
+      notify: Reload caddy
+
+    - name: Enable and start urban-api and caddy services
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+        daemon_reload: yes
+      loop:
+        - urban-api
+        - caddy
+
+  handlers:
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Restart urban-api
+      systemd:
+        name: urban-api
+        state: restarted
+
+    - name: Reload caddy
+      systemd:
+        name: caddy
+        state: reloaded
