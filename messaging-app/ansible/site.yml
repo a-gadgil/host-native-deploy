@@ -1,0 +1,203 @@
+---
+- name: Configure State Tier (PostgreSQL + Redis)
+  hosts: state
+  become: true
+  vars:
+    db_name: msgd
+    db_user: msgd
+    db_pass: msgdpass
+  tasks:
+    - name: Install PostgreSQL and Redis
+      ansible.builtin.apt:
+        name:
+          - postgresql
+          - postgresql-contrib
+          - redis-server
+          - python3-psycopg2
+        state: present
+        update_cache: true
+
+    - name: Ensure PostgreSQL listens on all interfaces
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/16/main/postgresql.conf
+        regexp: '^#?listen_addresses\s*='
+        line: "listen_addresses = '*'"
+      notify: Restart PostgreSQL
+
+    - name: Allow app subnet in pg_hba.conf
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/16/main/pg_hba.conf
+        line: "host    {{ db_name }}    {{ db_user }}    10.10.0.0/24    md5"
+        state: present
+      notify: Restart PostgreSQL
+
+    - name: Ensure Redis binds to loopback and internal IP
+      ansible.builtin.lineinfile:
+        path: /etc/redis/redis.conf
+        regexp: '^bind '
+        line: "bind 127.0.0.1 {{ internal_ip }}"
+      notify: Restart Redis
+
+    - name: Create database and user
+      ansible.builtin.shell: |
+        su - postgres -c "psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='{{ db_user }}'\" | grep -q 1 || psql -c \"CREATE USER {{ db_user }} WITH PASSWORD '{{ db_pass }}';\""
+        su - postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname='{{ db_name }}'\" | grep -q 1 || psql -c \"CREATE DATABASE {{ db_name }} OWNER {{ db_user }};\""
+
+    - name: Enable and start PostgreSQL and Redis
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - postgresql
+        - redis-server
+
+  handlers:
+    - name: Restart PostgreSQL
+      ansible.builtin.systemd:
+        name: postgresql
+        state: restarted
+
+    - name: Restart Redis
+      ansible.builtin.systemd:
+        name: redis-server
+        state: restarted
+
+- name: Configure App Tier (msgd service)
+  hosts: app
+  become: true
+  vars:
+    state_ip: "{{ hostvars[groups['state'][0]]['internal_ip'] }}"
+  tasks:
+    - name: Create unprivileged msgd user
+      ansible.builtin.user:
+        name: msgd
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Create /opt/msgd release directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: msgd
+        group: msgd
+        mode: '0755'
+      loop:
+        - /opt/msgd
+        - /opt/msgd/releases
+
+    - name: Create /etc/msgd/env configuration
+      ansible.builtin.file:
+        path: /etc/msgd
+        state: directory
+        owner: root
+        group: msgd
+        mode: '0750'
+
+    - name: Write environment file pointing to State private IP
+      ansible.builtin.copy:
+        dest: /etc/msgd/msgd.env
+        owner: root
+        group: msgd
+        mode: '0640'
+        content: |
+          DATABASE_URL=postgres://msgd:msgdpass@{{ state_ip }}:5432/msgd?sslmode=disable
+          REDIS_ADDR={{ state_ip }}:6379
+          LISTEN_ADDR=:8080
+
+    - name: Create hardened systemd unit for msgd
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/msgd.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Host-Native Messaging Daemon (msgd)
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=simple
+          User=msgd
+          Group=msgd
+          EnvironmentFile=/etc/msgd/msgd.env
+          ExecStart=/opt/msgd/current/msgd
+          Restart=always
+          RestartSec=3
+          MemoryHigh=128M
+          MemoryMax=256M
+          TasksMax=128
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ProtectHome=true
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Reload systemd daemon
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+- name: Configure Edge Tier (Nginx Reverse Proxy)
+  hosts: edge
+  become: true
+  vars:
+    app_ip: "{{ hostvars[groups['app'][0]]['internal_ip'] }}"
+  tasks:
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+
+    - name: Configure Nginx reverse proxy for HTTP and WebSockets
+      ansible.builtin.copy:
+        dest: /etc/nginx/sites-available/msgd
+        mode: '0644'
+        content: |
+          server {
+              listen 80;
+              server_name _;
+
+              location /ws {
+                  proxy_pass http://{{ app_ip }}:8080/ws;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection "upgrade";
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+              }
+
+              location / {
+                  proxy_pass http://{{ app_ip }}:8080;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+              }
+          }
+      notify: Reload Nginx
+
+    - name: Enable msgd site and disable default
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/msgd
+        dest: /etc/nginx/sites-enabled/msgd
+        state: link
+      notify: Reload Nginx
+
+    - name: Remove default Nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload Nginx
+
+    - name: Ensure Nginx is enabled and running
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded

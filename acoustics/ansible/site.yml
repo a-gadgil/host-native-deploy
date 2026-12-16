@@ -1,0 +1,13 @@
+---
+- name: Provision and configure Acoustics state node
+  hosts: acoustics_state
+  become: true
+  roles:
+    - acoustics_state
+
+- name: Provision and deploy Acoustics application nodes
+  hosts: acoustics_app
+  become: true
+  serial: 1
+  roles:
+    - acoustics_app

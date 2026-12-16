@@ -1,0 +1,61 @@
+---
+- name: Create unprivileged payapp user
+  ansible.builtin.user:
+    name: payapp
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create atomic release directory structure
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: payapp
+    group: payapp
+    mode: "0755"
+  loop:
+    - /opt/payapp/releases
+    - "/opt/payapp/releases/{{ release_id }}"
+    - /opt/payapp/shared/env
+    - /opt/payapp/shared/logs
+
+- name: Write shared environment file
+  ansible.builtin.copy:
+    dest: /opt/payapp/shared/env/payapp.env
+    owner: root
+    group: payapp
+    mode: "0640"
+    content: |
+      DB_HOST={{ db_host }}
+      DB_PORT=5432
+      DB_NAME={{ db_name }}
+      DB_USER={{ db_user }}
+      DB_PASS={{ db_pass }}
+      REDIS_HOST={{ redis_host }}
+      REDIS_PORT=6379
+
+- name: Flip atomic current symlink
+  ansible.builtin.file:
+    src: "/opt/payapp/releases/{{ release_id }}"
+    dest: /opt/payapp/current
+    state: link
+    force: true
+
+- name: Deploy systemd unit files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - payapp-api.service
+    - payapp-worker.service
+
+- name: Reload systemd and start services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    daemon_reload: true
+    enabled: true
+    state: restarted
+  loop:
+    - payapp-api
+    - payapp-worker

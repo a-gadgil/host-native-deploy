@@ -1,0 +1,15 @@
+---
+- name: Configure Stateful Tier (PostgreSQL + Redis)
+  hosts: state
+  become: true
+  roles:
+    - db_broker
+
+- name: Deploy Payments API, Async Worker & Nginx Edge
+  hosts: edge
+  become: true
+  vars:
+    release_id: "{{ lookup('pipe', 'date +%Y%m%d%H%M%S') }}"
+  roles:
+    - app_deploy
+    - nginx
