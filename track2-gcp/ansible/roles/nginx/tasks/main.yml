@@ -1,0 +1,42 @@
+---
+- name: Install Nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+
+- name: Deploy PayApp Nginx site config
+  ansible.builtin.copy:
+    dest: /etc/nginx/sites-available/payapp
+    mode: "0644"
+    content: |
+      limit_req_zone $binary_remote_addr zone=pay_limit:10m rate=10r/s;
+      server {
+          listen {{ edge_port }};
+          server_name _;
+          client_max_body_size 1m;
+          location / {
+              limit_req zone=pay_limit burst=20 nodelay;
+              proxy_pass http://127.0.0.1:{{ app_port }};
+              proxy_set_header Host $host;
+              proxy_set_header X-Real-IP $remote_addr;
+              proxy_set_header X-Idempotency-Key $http_x_idempotency_key;
+          }
+      }
+
+- name: Enable PayApp site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/payapp
+    dest: /etc/nginx/sites-enabled/payapp
+    state: link
+
+- name: Remove default Nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: Ensure Nginx is running
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+    enabled: true

@@ -1,0 +1,23 @@
+[Unit]
+Description=Ride-Hailing Asynchronous Dispatch Worker
+After=network.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=ride-app
+Group=ride-app
+WorkingDirectory=/opt/ride-hailing/current
+EnvironmentFile=/etc/ride-hailing/dispatch-worker.env
+ExecStart=/opt/ride-hailing/current/venv/bin/python dispatch_worker/worker.py
+Restart=always
+RestartSec=3
+
+# Hardening & cgroups v2 limits
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
