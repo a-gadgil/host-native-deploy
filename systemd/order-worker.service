@@ -1,0 +1,19 @@
+[Unit]
+Description=Order Processing Worker (Stateless / Async)
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=app-worker
+Group=app-worker
+WorkingDirectory=/opt/order-app/worker
+EnvironmentFile=/etc/order-app/db.env
+ExecStart=/opt/order-app/worker/order-worker
+KillSignal=SIGTERM
+TimeoutStopSec=15s
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
