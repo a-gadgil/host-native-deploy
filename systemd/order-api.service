@@ -1,0 +1,17 @@
+[Unit]
+Description=Order Processing API (Stateless / Sync)
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=app-api
+Group=app-api
+WorkingDirectory=/opt/order-app/api
+EnvironmentFile=/etc/order-app/db.env
+ExecStart=/opt/order-app/api/order-api
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
